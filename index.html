@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#161a1d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>KitBot Drive</title>
+<style>
+  :root {
+    --bg: #161a1d; --panel: #21272b; --line: #3b444a; --text: #f2f4f3; --dim: #a5b0b5;
+    --live: #ffb627; --good: #5fd38a; --bad: #ff6b5e;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; }
+  body {
+    background: var(--bg); color: var(--text);
+    font: 16px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    display: flex; flex-direction: column; height: 100dvh;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+  }
+  [hidden] { display: none !important; }
+  button {
+    font: inherit; font-weight: 600; color: var(--text); background: var(--panel);
+    border: 1px solid var(--line); border-radius: 10px; min-height: 44px; padding: 0 16px;
+    touch-action: manipulation;
+  }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid var(--live); outline-offset: 2px; }
+  button:disabled { opacity: .45; }
+
+  header { display: flex; align-items: center; gap: 10px; padding: 8px 12px; }
+  #status { flex: 1; min-width: 0; }
+  #name { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #detail { color: var(--dim); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #detail.bad { color: var(--bad); }
+  #battery { font-variant-numeric: tabular-nums; font-weight: 600; }
+  #battery.low { color: var(--bad); }
+
+  #deck { flex: 1; min-height: 0; display: flex; gap: 12px; padding: 4px 12px 12px; }
+  .pad {
+    flex: 1 1 0; min-width: 0; position: relative; border-radius: 18px; background: var(--panel);
+    border: 1px solid var(--line); touch-action: none; overflow: hidden;
+  }
+  .pad::before, .pad::after { content: ""; position: absolute; background: var(--line); }
+  .pad::before { left: 50%; top: 12%; bottom: 12%; width: 2px; margin-left: -1px; }
+  .pad::after { top: 50%; left: 12%; right: 12%; height: 2px; margin-top: -1px; }
+  #padR::after { display: none; }
+  #padR::before { top: 44px; bottom: 44px; }
+  #padR span { bottom: auto; top: 8px; z-index: 2; left: 10px; text-align: left; }
+  .pad span { position: absolute; left: 0; right: 0; bottom: 8px; text-align: center; color: var(--dim); font-size: 14px; pointer-events: none; }
+  .knob {
+    position: absolute; z-index: 1; left: 50%; top: 50%; width: 76px; height: 76px; margin: -38px;
+    border-radius: 50%; background: var(--dim); pointer-events: none;
+  }
+  .armed .knob { background: var(--live); }
+
+  #middle { flex: 0 0 150px; display: flex; flex-direction: column; gap: 10px; }
+  #middle button { width: 100%; padding: 0 8px; }
+  #arm { flex: 1; font-size: 22px; min-height: 64px; }
+  .armed #arm { background: var(--live); border-color: var(--live); color: #161a1d; }
+  #flip[aria-pressed="true"] { border-color: var(--live); color: var(--live); }
+  #meters { display: flex; justify-content: center; gap: 14px; height: 74px; }
+  .meter { width: 18px; border-radius: 5px; background: var(--panel); border: 1px solid var(--line); position: relative; overflow: hidden; }
+  .meter i { position: absolute; left: 0; right: 0; top: 50%; height: 0; background: var(--live); }
+
+  #sheet { position: fixed; inset: 0; z-index: 10; background: var(--bg); overflow-y: auto; -webkit-overflow-scrolling: touch;
+    padding: calc(12px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+  #sheet > div { max-width: 520px; margin: 0 auto; }
+  .top { display: flex; align-items: center; justify-content: space-between; }
+  h1 { font-size: 20px; margin: 0; }
+  h2 { font-size: 16px; margin: 22px 0 4px; }
+  .row { display: flex; align-items: center; gap: 14px; min-height: 48px; }
+  .row label { flex: 1; }
+  .row output { width: 56px; text-align: right; color: var(--dim); font-variant-numeric: tabular-nums; }
+  .row input[type=range] { flex: 1.3; min-width: 0; accent-color: var(--live); height: 44px; }
+  .row input[type=checkbox] { width: 26px; height: 26px; accent-color: var(--live); }
+  .row select { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; min-height: 44px; padding: 0 10px; }
+  .hint { color: var(--dim); font-size: 14px; margin: 2px 0 6px; }
+
+  @media (orientation: portrait) {
+    header { flex-wrap: wrap; }
+    #status { flex: 1 0 100%; }
+    header button { flex: 1; }
+    #deck { flex-wrap: wrap; align-content: stretch; }
+    #middle { order: -1; flex: 0 0 100%; flex-direction: row; align-items: stretch; height: 74px; }
+    #middle button { flex: 1; min-width: 0; }
+    #meters { flex: 0 0 56px; gap: 8px; }
+    .pad { height: calc(100% - 86px); }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div id="status" role="status">
+    <div id="name">No robot</div>
+    <div id="detail">Turn the robot on, then tap Connect</div>
+  </div>
+  <div id="battery" hidden></div>
+  <button id="settingsBtn">Settings</button>
+  <button id="connect">Connect</button>
+</header>
+
+<main id="deck">
+  <div class="pad" id="padL"><span>Drive and steer</span><div class="knob"></div></div>
+  <div id="middle">
+    <button id="arm" disabled>Arm</button>
+    <div id="meters" aria-hidden="true"><div class="meter"><i id="mL"></i></div><div class="meter"><i id="mR"></i></div></div>
+    <button id="flip" aria-pressed="false">Flipped</button>
+  </div>
+  <div class="pad" id="padR"><span id="weaponLabel">Weapon 0%</span><div class="knob"></div></div>
+</main>
+
+<section id="sheet" hidden aria-label="Settings">
+  <div>
+    <div class="top"><h1>Settings</h1><button id="done">Done</button></div>
+    <h2>Controls</h2>
+    <div class="row"><label for="speed">Top speed</label><input id="speed" type="range" min="20" max="100" step="5"><output></output></div>
+    <div class="row"><label for="steer">Steering strength</label><input id="steer" type="range" min="20" max="100" step="5"><output></output></div>
+    <div class="row"><label for="expo">Centre softness</label><input id="expo" type="range" min="0" max="80" step="5"><output></output></div>
+    <h2>Weapon</h2>
+    <div class="row"><label for="limit">Weapon limit</label><input id="limit" type="range" min="10" max="100" step="5"><output></output></div>
+    <div class="row"><label for="hold">Throttle stays where I leave it</label><input id="hold" type="checkbox"></div>
+    <p class="hint">Turn this off to drop the throttle to zero when you lift your thumb.</p>
+    <h2>Motor setup</h2>
+    <p class="hint">Push drive forward. If a wheel turns the wrong way, reverse it here instead of resoldering.</p>
+    <div class="row"><label for="revL">Reverse left motor</label><input id="revL" type="checkbox"></div>
+    <div class="row"><label for="revR">Reverse right motor</label><input id="revR" type="checkbox"></div>
+    <div class="row"><label for="swap">Swap left and right</label><input id="swap" type="checkbox"></div>
+    <div class="row"><label for="trim">Straight-line trim</label><input id="trim" type="range" min="-20" max="20" step="1"><output></output></div>
+    <p class="hint">Slide toward the side you want the robot to pull. Saved on this phone for each robot.</p>
+    <h2>Practice</h2>
+    <p class="hint">Try the controls with no robot connected. Nothing is sent.</p>
+    <button id="demo">Start demo</button>
+  </div>
+</section>
+
+<script>
+"use strict";
+// These must match KitBot.ino.
+const SERVICE   = "7b1d0001-5f0e-4c6a-9d3b-150c0ba7b075";
+const DRIVE     = "7b1d0002-5f0e-4c6a-9d3b-150c0ba7b075";
+const TELEMETRY = "7b1d0003-5f0e-4c6a-9d3b-150c0ba7b075";
+const SEND_MS = 33;             // About 30 packets a second
+const BATTERY_LOW_MV = 7000;    // 3.5 V per cell on a 2S pack
+const DEFAULTS = { speed: 100, steer: 70, expo: 30, revL: false, revR: false, swap: false, trim: 0, limit: 100, hold: true };
+
+const $ = id => document.getElementById(id);
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+// ---- settings, saved per robot ----
+let robotName = "default";
+let cfg = { ...DEFAULTS };
+function loadCfg() {
+  try {
+    const raw = localStorage.getItem("kitbot:" + robotName) || localStorage.getItem("kitbot:default");
+    cfg = { ...DEFAULTS, ...JSON.parse(raw || "{}") };
+  } catch { cfg = { ...DEFAULTS }; }
+  showCfg();
+}
+function saveCfg() {
+  try { localStorage.setItem("kitbot:" + robotName, JSON.stringify(cfg)); } catch {}
+}
+function showCfg() {
+  for (const key in DEFAULTS) {
+    const el = $(key);
+    if (el.type === "checkbox") el.checked = cfg[key]; else el.value = cfg[key];
+    const out = el.parentElement.querySelector("output");
+    if (out) out.textContent = key === "trim"
+      ? (cfg.trim === 0 ? "0" : (cfg.trim < 0 ? "L " : "R ") + Math.abs(cfg.trim)) : cfg[key] + "%";
+  }
+  pads.padL.reset(); pads.padR.reset();
+}
+for (const key in DEFAULTS) $(key).addEventListener("input", e => {
+  const el = e.target;
+  cfg[key] = el.type === "checkbox" ? el.checked : el.type === "range" ? Number(el.value) : el.value;
+  saveCfg(); showCfg();
+});
+
+// ---- mixing ----
+// stick is { x, y } from -1 to 1, with y up = forward.
+function mix(stick, cfg, flipped) {
+  const soft = v => { const e = cfg.expo / 100; return v * (1 - e) + v * v * v * e; };
+  const drive = soft(stick.y), turn = soft(stick.x) * cfg.steer / 100;
+  let left = drive + turn, right = drive - turn;
+  const over = Math.max(1, Math.abs(left), Math.abs(right));   // Keep the turn at full throttle
+  left /= over; right /= over;
+  if (flipped) [left, right] = [-right, -left];     // Upside down: sides and directions swap
+  if (cfg.trim > 0) right *= 1 - cfg.trim / 100; else left *= 1 + cfg.trim / 100;
+  if (cfg.revL) left = -left;
+  if (cfg.revR) right = -right;
+  if (cfg.swap) [left, right] = [right, left];
+  const out = v => clamp(Math.round(v * cfg.speed), -100, 100) || 0;
+  return { left: out(left), right: out(right) };
+}
+
+// ---- touch pads ----
+// padL is a self-centring stick. padR is a throttle: bottom is zero, and y runs 0 to 1.
+const pads = {};
+const weaponOut = () => Math.round((pads.padR ? pads.padR.y : 0) * cfg.limit);
+for (const id of ["padL", "padR"]) {
+  const el = $(id), knob = el.querySelector(".knob");
+  const pad = pads[id] = { el, x: 0, y: 0, pointer: null };
+  const throttle = id === "padR";
+  const reach = () => Math.max(40, Math.min(el.clientWidth, el.clientHeight) / 2 - 38);
+  const travel = () => Math.max(40, el.clientHeight - 88);
+  const draw = () => {
+    knob.style.transform = throttle ? `translateY(${(0.5 - pad.y) * travel()}px)`
+      : `translate(${pad.x * reach()}px, ${-pad.y * reach()}px)`;
+    if (throttle) $("weaponLabel").textContent = `Weapon ${weaponOut()}%`;
+  };
+  const move = e => {
+    const r = el.getBoundingClientRect(), d = reach();
+    if (throttle) {
+      const t = 0.5 - (e.clientY - r.top - r.height / 2) / travel();
+      pad.y = t < 0.03 ? 0 : Math.min(1, t);
+      draw();
+      return;
+    }
+    const x = (e.clientX - r.left - r.width / 2) / d, y = -(e.clientY - r.top - r.height / 2) / d;
+    const dead = v => Math.abs(v) < 0.06 ? 0 : clamp(v, -1, 1);
+    pad.x = dead(x); pad.y = dead(y); draw();
+  };
+  pad.reset = () => { pad.pointer = null; pad.x = pad.y = 0; draw(); };
+  el.addEventListener("pointerdown", e => {
+    if (pad.pointer !== null) return;
+    e.preventDefault();
+    pad.pointer = e.pointerId;
+    try { el.setPointerCapture(e.pointerId); } catch {}
+    move(e);
+  });
+  el.addEventListener("pointermove", e => { if (e.pointerId === pad.pointer) move(e); });
+  el.addEventListener("pointerup", e => {
+    if (e.pointerId === pad.pointer && throttle && cfg.hold) pad.pointer = null;   // Stay where it was left
+  });
+  for (const type of ["pointerup", "pointercancel", "lostpointercapture"])
+    el.addEventListener(type, e => { if (e.pointerId === pad.pointer) pad.reset(); });
+}
+addEventListener("resize", () => { pads.padL.reset(); pads.padR.reset(); });
+
+// ---- state ----
+let device = null, driveChar = null, demo = false, wanted = false;
+let armed = false, flipped = false, sending = false, wakeLock = null;
+
+const linked = () => demo || !!driveChar;
+function setArmed(on) {
+  armed = on && linked();
+  pads.padL.reset(); pads.padR.reset();      // The robot only arms at centre and zero throttle
+  document.body.classList.toggle("armed", armed);
+  $("arm").textContent = armed ? "Disarm" : "Arm";
+}
+function say(text, bad = false) { $("detail").textContent = text; $("detail").classList.toggle("bad", bad); }
+function refresh() {
+  $("arm").disabled = !linked();
+  $("connect").textContent = wanted || demo ? "Disconnect" : "Connect";
+  $("name").textContent = demo ? "Demo" : wanted ? robotName : "No robot";
+  if (!linked()) $("battery").hidden = true;
+}
+
+// ---- Bluetooth ----
+async function connect() {
+  if (!navigator.bluetooth) {
+    const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+    say(ios ? "Open this page in the Bluefy app"
+        : !isSecureContext ? "This page needs an https address"
+        : "Open this page in Chrome", true);
+    return;
+  }
+  try {
+    device = await navigator.bluetooth.requestDevice({ filters: [{ services: [SERVICE] }] });
+  } catch (e) {
+    say(e.name === "NotFoundError" ? "No robot picked. Is it switched on?" : "Bluetooth is off or blocked", true);
+    return;
+  }
+  robotName = device.name || "KitBot";
+  loadCfg();
+  device.removeEventListener("gattserverdisconnected", onDrop);
+  device.addEventListener("gattserverdisconnected", onDrop);
+  wanted = true;
+  refresh();
+  await link();
+}
+
+let linking = false;
+async function link() {
+  if (linking) return;
+  linking = true;
+  const target = device;
+  while (wanted && !driveChar) {
+    try {
+      say("Connecting…");
+      const server = await target.gatt.connect();
+      const service = await server.getPrimaryService(SERVICE);
+      const drive = await service.getCharacteristic(DRIVE);
+      const tele = await service.getCharacteristic(TELEMETRY);
+      tele.addEventListener("characteristicvaluechanged", e => onTelemetry(e.target.value));
+      await tele.startNotifications();
+      if (!wanted) { target.gatt.disconnect(); break; }
+      driveChar = drive;
+      sending = false;
+      say("Connected. Tap Arm to drive");
+      stayAwake();
+    } catch {
+      if (!wanted) break;
+      say("Can't reach the robot. Trying again…", true);
+      await new Promise(r => setTimeout(r, 700));
+    }
+  }
+  linking = false;
+  refresh();
+}
+function onDrop() {
+  driveChar = null;
+  setArmed(false);
+  refresh();
+  if (wanted) { say("Lost the robot. Reconnecting…", true); link(); }
+}
+function disconnect() {
+  wanted = demo = false;
+  setArmed(false);
+  driveChar = null;
+  if (device && device.gatt.connected) device.gatt.disconnect();
+  $("demo").textContent = "Start demo";
+  say("Turn the robot on, then tap Connect");
+  refresh();
+}
+
+let robotArmed = false;
+function onTelemetry(view) {
+  if (view.byteLength < 3 || !driveChar) return;
+  const mv = view.getUint16(0, true), state = view.getUint8(2);
+  robotArmed = !!(state & 1);
+  $("battery").hidden = mv === 0;
+  $("battery").textContent = (mv / 1000).toFixed(1) + " V";
+  $("battery").classList.toggle("low", mv < BATTERY_LOW_MV);
+  if (mv && mv < BATTERY_LOW_MV) say("Battery low. Stop and charge", true);
+  else if (state & 2) say("Weak signal. Motors stopped", true);
+  else say(robotArmed ? "Armed" : "Connected. Tap Arm to drive");
+}
+
+// ---- send loop ----
+let armSentAt = 0;
+setInterval(async () => {
+  // Hold zero for a moment after arming, because the robot refuses to arm while moving.
+  const hold = !armed || performance.now() - armSentAt < 100;
+  const { left, right } = hold ? { left: 0, right: 0 }
+    : mix(pads.padL, cfg, flipped);
+  const weapon = hold ? 0 : weaponOut();
+  for (const [id, v] of [["mL", left], ["mR", right]]) {
+    $(id).style.height = Math.abs(v) / 2 + "%";
+    $(id).style.top = v > 0 ? 50 - v / 2 + "%" : "50%";
+  }
+  if (!driveChar || sending) return;         // Skip a beat rather than queue old commands
+  const channel = driveChar;
+  const packet = new Uint8Array([0xB5, left & 0xFF, right & 0xFF, armed ? 1 : 0, weapon]);
+  sending = true;
+  try {
+    if (channel.writeValueWithoutResponse) await channel.writeValueWithoutResponse(packet);
+    else await channel.writeValue(packet);
+  } catch { /* A real drop arrives as gattserverdisconnected */ }
+  if (channel === driveChar) sending = false;
+}, SEND_MS);
+
+// ---- buttons ----
+$("connect").onclick = () => (wanted || demo) ? disconnect() : connect();
+$("arm").onclick = () => { if (!armed) armSentAt = performance.now(); setArmed(!armed); if (demo) say(armed ? "Armed (demo)" : "Demo. Nothing is sent"); };
+$("flip").onclick = () => {
+  flipped = !flipped;
+  $("flip").setAttribute("aria-pressed", flipped);
+  $("flip").textContent = flipped ? "Flipped: on" : "Flipped";
+};
+$("settingsBtn").onclick = () => { setArmed(false); $("sheet").hidden = false; };
+$("done").onclick = () => { $("sheet").hidden = true; };
+$("demo").onclick = () => {
+  const start = !demo;
+  disconnect();
+  if (start) { demo = true; $("demo").textContent = "Stop demo"; say("Demo. Nothing is sent"); $("sheet").hidden = true; }
+  refresh();
+};
+
+// Leaving the page stops the robot.
+document.addEventListener("visibilitychange", () => { if (document.hidden) setArmed(false); else if (driveChar) stayAwake(); });
+addEventListener("pagehide", () => setArmed(false));
+async function stayAwake() { try { wakeLock = await navigator.wakeLock.request("screen"); } catch {} }
+for (const type of ["gesturestart", "contextmenu", "dblclick"]) document.addEventListener(type, e => e.preventDefault());
+
+loadCfg();
+refresh();
+</script>
+</body>
+</html>
